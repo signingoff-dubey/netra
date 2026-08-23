@@ -1,0 +1,18 @@
+# NETRA runtime dependencies.
+# Everything below is needed for the default synthetic demo except where noted.
+
+fastapi>=0.110          # dashboard
+uvicorn>=0.29           # dashboard server
+httpx>=0.27             # LLM tier transport
+psutil>=5.9             # host-mode endpoint sensor
+scikit-learn>=1.4       # isolation forest
+numpy>=1.26             # feature vectors
+
+# Optional -- install only for the modes that need them.
+# scapy>=2.5            # live capture (NETRA_CAPTURE_MODE=live), TCP RST injection
+# redis>=5.0            # Redis Streams bus (NETRA_BUS=redis)
+# pysnmp>=4.4           # switch-port quarantine (stretch, mock target)
+
+# Development.
+# pytest>=8.0
+# pytest-asyncio>=0.23

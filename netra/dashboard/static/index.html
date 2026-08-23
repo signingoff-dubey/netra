@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NETRA — live attribution</title>
+<style>
+  :root {
+    --bg: #0b0f14; --panel: #121821; --line: #1e2836; --text: #dde5ef;
+    --muted: #7d8 da; --muted: #7d8b9d; --accent: #4ea1ff; --ok: #38d39f;
+    --warn: #ffb648; --crit: #ff5c5c; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 14px 20px;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: .14em; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  header .spacer { flex: 1; }
+  .pill { font-family: var(--mono); font-size: 11px; padding: 3px 8px;
+          border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+  main { display: grid; grid-template-columns: 320px 1fr 340px; gap: 1px;
+         background: var(--line); min-height: calc(100vh - 53px); }
+  section { background: var(--bg); padding: 14px 16px; overflow: auto; max-height: calc(100vh - 53px); }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .12em;
+       color: var(--muted); margin: 0 0 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+          padding: 10px 12px; margin-bottom: 8px; }
+  .metric { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 12px; }
+  .metric span:last-child { color: var(--accent); }
+  .chain { font-family: var(--mono); font-size: 11px; color: var(--muted); margin: 6px 0 0; }
+  .chain b { color: var(--text); }
+  .incident { cursor: pointer; border-left: 3px solid var(--line); }
+  .incident.actioned { border-left-color: var(--crit); }
+  .incident.awaiting_approval { border-left-color: var(--warn); }
+  .incident.dismissed { border-left-color: var(--muted); opacity: .6; }
+  .incident .top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+  .mac { font-family: var(--mono); color: var(--accent); }
+  .kill { font-family: var(--mono); color: var(--ok); font-weight: 600; }
+  .kill.over { color: var(--warn); }
+  .reason { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .stage { display: inline-block; font-family: var(--mono); font-size: 10px;
+           color: var(--muted); border: 1px solid var(--line); border-radius: 4px;
+           padding: 1px 5px; margin: 3px 3px 0 0; }
+  button { background: #17212e; color: var(--text); border: 1px solid var(--line);
+           border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.danger:hover { border-color: var(--crit); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .host { display: flex; justify-content: space-between; font-family: var(--mono);
+          font-size: 11px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+  .host.q { color: var(--crit); }
+  .tamper { border-left: 3px solid var(--warn); }
+  .empty { color: var(--muted); font-size: 12px; font-style: italic; }
+  pre { font-family: var(--mono); font-size: 11px; white-space: pre-wrap; margin: 6px 0 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>NETRA</h1>
+  <span class="sub">Network Entity Tracing &amp; Response Agent-mesh</span>
+  <span class="spacer"></span>
+  <span class="pill" id="egress">egress —</span>
+  <span class="pill" id="tiers">tiers —</span>
+  <span class="pill" id="link">connecting…</span>
+</header>
+
+<main>
+  <section>
+    <h2>Attribution chain</h2>
+    <div class="card">
+      <div class="chain" id="chain">
+        <b>public IP</b> → NAT hop → <b>internal MAC</b> → device → behaviour
+      </div>
+    </div>
+
+    <h2>Identities behind the shared egress</h2>
+    <div class="card" id="hosts"><span class="empty">loading…</span></div>
+
+    <h2>Mesh</h2>
+    <div class="card" id="metrics"></div>
+  </section>
+
+  <section>
+    <h2>Incidents</h2>
+    <div class="row" id="attacks"></div>
+    <div id="incidents"><span class="empty">no incidents yet</span></div>
+  </section>
+
+  <section>
+    <h2>Detail</h2>
+    <div id="detail"><span class="empty">select an incident</span></div>
+    <h2 style="margin-top:16px">Tamper signals</h2>
+    <div id="tampers"><span class="empty">none</span></div>
+  </section>
+</main>
+
+<script>
+const incidents = new Map();
+let selected = null;
+
+const fmt = n => (n === null || n === undefined) ? "—" : n.toLocaleString();
+const esc = s => String(s ?? "").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  return r.json();
+}
+
+function renderStats(s) {
+  if (!s) return;
+  document.getElementById("egress").textContent = "egress " + s.network.public_ip;
+  const avail = s.ai.availability || {};
+  const live = Object.entries(avail).filter(([k, v]) => v && k !== "heuristic").map(([k]) => k);
+  document.getElementById("tiers").textContent =
+    "tiers " + (live.length ? live.join("+") : "rules-only");
+  const k = s.orchestrator.kill_latency_ms || {};
+  document.getElementById("metrics").innerHTML = `
+    <div class="metric"><span>hosts / sensors</span><span>${s.network.hosts} · py${s.sensors.python} go${s.sensors.go} rs${s.sensors.rust}</span></div>
+    <div class="metric"><span>flows seen</span><span>${fmt(s.tap.flows_seen)}</span></div>
+    <div class="metric"><span>attribution rate</span><span>${(s.correlation.attribution_rate * 100).toFixed(1)}%</span></div>
+    <div class="metric"><span>unattributed</span><span>${fmt(s.correlation.unattributed)}</span></div>
+    <div class="metric"><span>incidents</span><span>${fmt(s.orchestrator.incidents)}</span></div>
+    <div class="metric"><span>fast-path kills</span><span>${fmt(s.orchestrator.fast_path_kills)}</span></div>
+    <div class="metric"><span>awaiting approval</span><span>${fmt(s.orchestrator.approval_queue)}</span></div>
+    <div class="metric"><span>rollbacks</span><span>${fmt(s.orchestrator.rollbacks)}</span></div>
+    <div class="metric"><span>best kill</span><span>${k.best ?? "—"} ms</span></div>
+    <div class="metric"><span>mean kill</span><span>${k.mean ?? "—"} ms</span></div>
+    <div class="metric"><span>budget misses</span><span>${fmt(s.orchestrator.budget_misses)}</span></div>
+    <div class="metric"><span>model calls</span><span>${fmt(s.ai.model_calls)}</span></div>`;
+}
+
+function incidentCard(i) {
+  const kill = i.kill_latency_ms;
+  const over = kill !== null && kill > 1000;
+  return `<div class="card incident ${i.state}" data-id="${i.incident_id}">
+    <div class="top">
+      <span class="mac">${i.mac ? esc(i.mac) : "UNATTRIBUTED"}</span>
+      <span>${kill !== null ? `<span class="kill ${over ? "over" : ""}">${kill} ms</span>` : esc(i.state)}</span>
+    </div>
+    <div class="reason">${esc(i.flow.public_ip)} → ${esc(i.flow.dst_ip)}:${i.flow.dst_port}
+      · ${fmt(i.flow.bytes_out)} B · ${esc(i.identity.hostname || "?")}</div>
+    <div class="reason">${esc((i.score && i.score.reasons[0]) || "")}</div>
+  </div>`;
+}
+
+function renderIncidents() {
+  const list = [...incidents.values()].sort((a, b) => b.created_at - a.created_at).slice(0, 40);
+  const el = document.getElementById("incidents");
+  el.innerHTML = list.length ? list.map(incidentCard).join("") : `<span class="empty">no incidents yet</span>`;
+  el.querySelectorAll(".incident").forEach(node =>
+    node.onclick = () => showDetail(node.dataset.id));
+  if (selected) showDetail(selected, true);
+}
+
+async function showDetail(id, quiet) {
+  selected = id;
+  const data = await api(`/api/incidents/${id}`);
+  if (data.error) return;
+  const i = data.incident;
+  const verdicts = i.verdicts.map(v =>
+    `<div class="metric"><span>${esc(v.tier)}/${esc(v.model)}</span>
+     <span>${esc(v.verdict)} ${v.confidence}</span></div>
+     <div class="reason">${esc(v.reasoning)}</div>`).join("");
+  const stages = i.latency_breakdown.map(s =>
+    `<span class="stage">${esc(s.stage)} +${s.since_first_packet_ms}ms</span>`).join("");
+  const actions = i.actions.map(a =>
+    `<div class="reason">${esc(a.action)} rst=${a.tcp_rst} fw=${a.firewall} rolled_back=${a.rolled_back}</div>`).join("");
+  document.getElementById("detail").innerHTML = `
+    <div class="card">
+      <div class="chain">
+        <b>${esc(i.flow.public_ip)}</b> → NAT → <b>${esc(i.mac || "unattributed")}</b>
+        → ${esc(i.identity.hostname || "?")} (${esc(i.identity.user || "?")})
+        → ${esc(i.identity.switch_port || "port ?")}
+      </div>
+      <div class="metric" style="margin-top:8px"><span>state</span><span>${esc(i.state)}</span></div>
+      <div class="metric"><span>score</span><span>${i.score ? i.score.score : "—"} (${i.score ? i.score.severity : "—"})</span></div>
+      <div class="metric"><span>first packet → kill</span><span>${i.kill_latency_ms ?? "—"} ms</span></div>
+      ${(i.score ? i.score.reasons : []).map(r => `<div class="reason">• ${esc(r)}</div>`).join("")}
+      <div style="margin-top:8px">${stages}</div>
+    </div>
+    <div class="card">${verdicts || '<span class="empty">no verdicts yet</span>'}</div>
+    <div class="card">${actions || '<span class="empty">no actions</span>'}
+      <div class="row" style="margin-top:8px">
+        <button onclick="approve('${i.incident_id}')">approve containment</button>
+        <button class="danger" onclick="dismiss('${i.incident_id}')">dismiss</button>
+      </div>
+    </div>
+    <div class="card"><h2>audit trail</h2><pre>${esc(
+      data.audit.map(a => `${a.kind}${a.tier ? " [" + a.tier + "]" : ""}: ${a.detail}`).join("\n")
+    ) || "—"}</pre></div>`;
+}
+
+async function approve(id) { await api(`/api/incidents/${id}/approve`, { method: "POST" }); }
+async function dismiss(id) { await api(`/api/incidents/${id}/dismiss`, { method: "POST" }); }
+
+async function loadHosts() {
+  const data = await api("/api/identities");
+  document.getElementById("hosts").innerHTML = data.identities.map(h =>
+    `<div class="host ${h.quarantined ? "q" : ""}">
+       <span>${esc(h.mac)}</span>
+       <span>${esc(h.hostname || "?")} · ${esc(h.sensor)}</span>
+     </div>`).join("") || `<span class="empty">no identities yet</span>`;
+}
+
+async function loadAttacks() {
+  const data = await api("/api/attacks");
+  document.getElementById("attacks").innerHTML = data.attacks.map(a =>
+    `<button title="${esc(a.description)}" onclick="fire('${a.name}')">▶ ${esc(a.name)}</button>`).join("");
+}
+async function fire(name) { await api(`/api/attacks/${name}`, { method: "POST" }); }
+
+const tampers = [];
+function renderTampers() {
+  document.getElementById("tampers").innerHTML = tampers.slice(-8).reverse().map(t =>
+    `<div class="card tamper"><div class="mac">${esc(t.mac || "?")}</div>
+     <div class="reason">${esc(t.kind)}: ${esc(t.detail)}</div></div>`).join("")
+    || `<span class="empty">none</span>`;
+}
+
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => document.getElementById("link").textContent = "live";
+  ws.onclose = () => {
+    document.getElementById("link").textContent = "reconnecting…";
+    setTimeout(connect, 1500);
+  };
+  ws.onmessage = ev => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === "incident") { incidents.set(msg.incident.incident_id, msg.incident); renderIncidents(); }
+    else if (msg.type === "tamper") { tampers.push(msg.signal); renderTampers(); }
+    else if (msg.stats) renderStats(msg.stats);
+  };
+}
+
+(async function init() {
+  await loadAttacks();
+  await loadHosts();
+  renderStats(await api("/api/stats"));
+  (await api("/api/incidents")).incidents.forEach(i => incidents.set(i.incident_id, i));
+  renderIncidents();
+  setInterval(loadHosts, 5000);
+  setInterval(async () => renderStats(await api("/api/stats")), 3000);
+  connect();
+})();
+</script>
+</body>
+</html>

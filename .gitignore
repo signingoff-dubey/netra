@@ -1,0 +1,54 @@
+# --- documents (code only in git; README is the exception) ------------------
+*.md
+!README.md
+*.pdf
+*.pptx
+*.ppt
+*.doc
+*.docx
+*.xls
+*.xlsx
+*.odt
+*.odp
+*.rtf
+*.txt
+!requirements.txt
+
+# --- secrets ----------------------------------------------------------------
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# --- python -----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- runtime artifacts ------------------------------------------------------
+netra.db
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.pcap
+*.pcapng
+_diag*.py
+
+# --- editors / os -----------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
