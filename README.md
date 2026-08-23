@@ -31,7 +31,7 @@ No API keys, no Docker, no root, and no network hardware are required. With no m
 
 Perimeter tools see a flow: `10.0.4.1 → 203.0.113.9, port 443, 40MB transferred`. What they do not see is **who** — NAT, shared VPN concentrators, and proxy egress collapse dozens of internal identities into one public IP. Insider threat actors exploit exactly that blind spot. NETRA closes it by watching traffic from both sides — the wire and the endpoint — and fusing them into one identity graph keyed on MAC address.
 
-Full framing in [`problem_statement.md`](problem_statement.md).
+Full framing in `problem_statement.md`.
 
 ---
 
@@ -119,7 +119,7 @@ NETRA is *not* designed to defeat traffic that never touches infrastructure it h
           └────────────────────────┘
 ```
 
-The fast path — tap → in-memory MAC lookup → deterministic scoring → response — owns the one-second budget. The triage tiers adjudicate concurrently to confirm, escalate, or roll back. Rationale in [`techstack.md`](techstack.md); the path split is recorded as ISSUE-002 in [`issues.md`](issues.md).
+The fast path — tap → in-memory MAC lookup → deterministic scoring → response — owns the one-second budget. The triage tiers adjudicate concurrently to confirm, escalate, or roll back. Rationale in `techstack.md`; the path split is recorded as ISSUE-002 in `issues.md`.
 
 ---
 
@@ -138,22 +138,22 @@ The fast path — tap → in-memory MAC lookup → deterministic scoring → res
 | Active response | Simulated gateway by default; `iptables`/`nftables` and raw-socket TCP RST via `scapy` in real mode |
 | Dashboard | FastAPI + WebSocket |
 
-Full rationale, including rejected options, in [`techstack.md`](techstack.md).
+Full rationale, including rejected options, in `techstack.md`.
 
 ---
 
 ## Project Documentation
 
-NETRA is documented as a set of companion files. Each one owns a different question, and they are kept current alongside the code.
+NETRA is documented as a set of companion files kept alongside the code. They are maintained in the working repository and are not published here; this section records what each one owns.
 
 | Document | What it answers |
 |----------|-----------------|
-| [`prd.md`](prd.md) | The product requirements document — 21 functional requirements (FR1–FR21), success criteria including the sub-second interception floor, the explicit out-of-scope list, and the open questions still being resolved |
-| [`problem_statement.md`](problem_statement.md) | The attribution gap behind shared NAT, VPN, and proxy egress — who it affects and why existing tooling misses it |
-| [`techstack.md`](techstack.md) | Every stack decision with its rationale and the alternatives rejected, including the fast-path / deliberation-path split |
-| [`pitch.md`](pitch.md) | The demo pitch and narrative, derived from `NETRA Pitch.pptx` |
-| [`progress.md`](progress.md) | Version history, locked decisions, milestones, and git history |
-| [`issues.md`](issues.md) | Bug log with root causes and fixes, plus a watch-list of expected failure modes — read this before debugging |
+| `prd.md` | The product requirements document — 21 functional requirements (FR1–FR21), success criteria including the sub-second interception floor, the explicit out-of-scope list, and the open questions still being resolved |
+| `problem_statement.md` | The attribution gap behind shared NAT, VPN, and proxy egress — who it affects and why existing tooling misses it |
+| `techstack.md` | Every stack decision with its rationale and the alternatives rejected, including the fast-path / deliberation-path split |
+| `pitch.md` | The demo pitch and narrative, derived from `NETRA Pitch.pptx` |
+| `progress.md` | Version history, locked decisions, milestones, and git history |
+| `issues.md` | Bug log with root causes and fixes, plus a watch-list of expected failure modes — read this before debugging |
 
 Requirements referenced in this README trace back to `prd.md` by FR number. Where the code deviates from a source document, the reason is recorded in `issues.md`.
 
@@ -276,7 +276,7 @@ Live modes exist and are opt-in. `NETRA_CAPTURE_MODE=live` sniffs a real interfa
 
 Working prototype. The full pipeline — sensing, attribution, scoring, tiered triage, containment, and dashboard — runs end to end against the synthetic environment, and all six attack scripts meet their expected-detection assertions with no false-positive kills. Measured first-packet-to-severed latency in the offline configuration sits in the single-digit to low tens of milliseconds, well inside the one-second budget.
 
-Remaining work is tracked in [`progress.md`](progress.md): Go and Rust sensor builds reaching conformance parity, pcap replay, and the SNMP quarantine stretch goal.
+Remaining work is tracked in `progress.md`: Go and Rust sensor builds reaching conformance parity, pcap replay, and the SNMP quarantine stretch goal.
 
 ---
 
