@@ -144,6 +144,10 @@ pub fn is_ipv4(token: &str) -> bool {
 }
 
 /// Split `10.0.4.10:443` or `[::1]:443` into host and port.
+///
+/// Used by the Windows and macOS/BSD collection paths; the Linux path reads
+/// addresses out of /proc in hex instead, so it goes unused there.
+#[cfg_attr(all(target_os = "linux", not(test)), allow(dead_code))]
 pub fn split_host_port(addr: &str) -> Option<(String, u16)> {
     let cut = addr.rfind(':')?;
     let host = addr[..cut].trim_matches(|c| c == '[' || c == ']').to_string();

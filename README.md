@@ -48,7 +48,7 @@ NETRA is *not* designed to defeat traffic that never touches infrastructure it h
 | Capability | State |
 |------------|-------|
 | Endpoint sensor agent — process↔socket bindings, MAC, ARP/DHCP state, versioned wire contract | Python reference build implemented (`sim` and `host` modes) |
-| Go and Rust sensor builds on the same wire contract, dependency-free | Source complete for Linux, Windows, and macOS/BSD; not yet compiled or field-tested |
+| Go and Rust sensor builds on the same wire contract, dependency-free | Implemented and verified — vet/test clean, cross-compiled, conforming reports from a real host |
 | Sensor ingest — native builds report over HTTP, validated against the contract before anything trusts them | Implemented (`POST /api/sensor/report`) |
 | Network tap agent — wire-truth 5-tuple flow metadata, no payload inspection | Implemented (`sim` emulated wire, `live` scapy capture) |
 | Identity correlation — MAC ⇄ switch port ⇄ DHCP lease ⇄ ARP ⇄ observed 5-tuple | Implemented, MAC-keyed throughout |
@@ -61,7 +61,7 @@ NETRA is *not* designed to defeat traffic that never touches infrastructure it h
 | Active response — TCP RST injection and firewall rule push, with rollback on an overturned verdict | Implemented (`simulated` by default, `real` mode opt-in) |
 | Human-in-the-loop — autonomous action only above the confidence/severity threshold, the rest queue for approval | Implemented, approve/dismiss exposed on the dashboard |
 | Live attribution dashboard — public IP → NAT hop → MAC → device → behaviour, with a latency timeline | Implemented (FastAPI + WebSocket) |
-| Test suite — unit coverage plus an end-to-end run asserting attribution, containment, and the latency budget | Implemented (151 tests) |
+| Test suite — unit coverage plus an end-to-end run asserting attribution, containment, and the latency budget | Implemented (156 tests, no skips) |
 | SNMP switch-port quarantine against a mock target | Planned (stretch, PRD FR16) |
 
 ---
@@ -281,9 +281,9 @@ Live modes exist and are opt-in. `NETRA_CAPTURE_MODE=live` sniffs a real interfa
 
 Working prototype. The full pipeline — sensing, attribution, scoring, tiered triage, containment, and dashboard — runs end to end against the synthetic environment, and all six attack scripts meet their expected-detection assertions with no false-positive kills. Measured first-packet-to-severed latency in the offline configuration sits in the single-digit to low tens of milliseconds, well inside the one-second budget.
 
-The Go and Rust sensor builds are written against the same contract but have not been compiled or run — neither toolchain was available on the machine they were written on. Their conformance cases skip until a build or a toolchain is present, so treat them as unverified until `python -m pytest tests/test_sensor_conformance.py` reports them passing rather than skipped.
+All three sensor builds are compiled and verified. The Go build vets clean and compiles for Windows, Linux, macOS, and FreeBSD; the Rust build passes its unit tests and checks warning-free for Windows, Linux, and macOS. Both were run on a real host and produced conforming reports with live process↔socket bindings. The full suite is 156 tests with no skips.
 
-Remaining work is tracked in `progress.md`: compiling and field-testing the native sensors, pcap replay, and the SNMP quarantine stretch goal.
+Remaining work is tracked in `progress.md`: running the native sensors against a live orchestrator over HTTP ingest, exercising the Linux collection path on an actual Linux host, pcap replay, and the SNMP quarantine stretch goal.
 
 ---
 

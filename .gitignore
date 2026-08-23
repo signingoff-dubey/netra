@@ -52,3 +52,10 @@ _diag*.py
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# --- native sensor build artifacts -----------------------------------------
+sensors/go/netra-sensor
+sensors/go/netra-sensor.exe
+sensors/rust/target/
+*.exe
+sensors/rust/target-test/

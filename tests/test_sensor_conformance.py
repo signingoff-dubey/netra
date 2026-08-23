@@ -296,8 +296,12 @@ def test_rust_unit_tests_pass():
     if not shutil.which("cargo"):
         pytest.skip("rust toolchain not installed")
     manifest = ROOT / "sensors" / "rust" / "Cargo.toml"
+    # Its own target dir: the release build this suite drives leaves a running
+    # binary locked on Windows, and sharing the directory makes the test build
+    # fail on a file lock rather than on anything real.
+    env = {**os.environ, "CARGO_TARGET_DIR": str(ROOT / "sensors" / "rust" / "target-test")}
     proc = subprocess.run(["cargo", "test", "--manifest-path", str(manifest)],
-                          capture_output=True, text=True, timeout=900)
+                          capture_output=True, text=True, timeout=900, env=env)
     assert proc.returncode == 0, f"cargo test:\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
 
 
