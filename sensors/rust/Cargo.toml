@@ -1,0 +1,19 @@
+[package]
+name = "netra-sensor"
+version = "0.1.0"
+edition = "2021"
+description = "NETRA endpoint sensor -- Rust build of the shared wire contract"
+
+# No dependencies on purpose. A sensor is deployed onto endpoints that are not
+# ours to add supply chain to, so JSON encoding and the HTTP post are hand
+# rolled against std.
+[dependencies]
+
+[[bin]]
+name = "netra-sensor"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true

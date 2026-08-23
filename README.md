@@ -2,7 +2,7 @@
 
 > **Network Entity Tracing & Response Agent-mesh** — multi-agent insider threat detection, attribution, and response.
 
-## Latest Release: v0.2.0 — working prototype
+## Latest Release: v0.3.0 — working prototype
 
 NETRA runs a mesh of cooperating agents over a synthetic enterprise network. Sensor agents on endpoints and a tap agent on the wire feed one correlation engine that resolves traffic hidden behind shared or masked public IPs back to a single **MAC address**. Behavioural scoring and a tiered LLM triage pipeline turn that attribution into an adjudicated verdict, and the response agent severs the connection at the edge — inside a one-second budget, without waiting for an analyst.
 
@@ -48,6 +48,8 @@ NETRA is *not* designed to defeat traffic that never touches infrastructure it h
 | Capability | State |
 |------------|-------|
 | Endpoint sensor agent — process↔socket bindings, MAC, ARP/DHCP state, versioned wire contract | Python reference build implemented (`sim` and `host` modes) |
+| Go and Rust sensor builds on the same wire contract, dependency-free | Source complete for Linux, Windows, and macOS/BSD; not yet compiled or field-tested |
+| Sensor ingest — native builds report over HTTP, validated against the contract before anything trusts them | Implemented (`POST /api/sensor/report`) |
 | Network tap agent — wire-truth 5-tuple flow metadata, no payload inspection | Implemented (`sim` emulated wire, `live` scapy capture) |
 | Identity correlation — MAC ⇄ switch port ⇄ DHCP lease ⇄ ARP ⇄ observed 5-tuple | Implemented, MAC-keyed throughout |
 | Agent-tamper detection — silent agents and endpoint/wire divergence raise their own signal | Implemented |
@@ -59,8 +61,7 @@ NETRA is *not* designed to defeat traffic that never touches infrastructure it h
 | Active response — TCP RST injection and firewall rule push, with rollback on an overturned verdict | Implemented (`simulated` by default, `real` mode opt-in) |
 | Human-in-the-loop — autonomous action only above the confidence/severity threshold, the rest queue for approval | Implemented, approve/dismiss exposed on the dashboard |
 | Live attribution dashboard — public IP → NAT hop → MAC → device → behaviour, with a latency timeline | Implemented (FastAPI + WebSocket) |
-| Test suite — unit coverage plus an end-to-end run asserting attribution, containment, and the latency budget | Implemented (117 tests) |
-| Go and Rust sensor builds against the shared conformance suite | Planned (conformance suite in place, skips until a build exists) |
+| Test suite — unit coverage plus an end-to-end run asserting attribution, containment, and the latency budget | Implemented (151 tests) |
 | SNMP switch-port quarantine against a mock target | Planned (stretch, PRD FR16) |
 
 ---
@@ -128,7 +129,7 @@ The fast path — tap → in-memory MAC lookup → deterministic scoring → res
 | Layer | Technology |
 |-------|-----------|
 | Core agents | Python 3.10+ (`asyncio`) |
-| Endpoint sensor | Python reference build; Go and Rust builds planned on the same wire contract |
+| Endpoint sensor | Python reference build; Go (stdlib only) and Rust (no crates) builds on the same wire contract |
 | Endpoint telemetry | `psutil`, OS ARP/DHCP table reads |
 | Packet capture | Emulated wire by default, `scapy` for live capture |
 | Message bus | In-memory by default, Redis Streams optional (`NETRA_BUS=redis`) |
@@ -179,6 +180,7 @@ Netra/
 │   │   └── schema.py        # strict verdict schema and parsing
 │   ├── core/
 │   │   ├── bus.py           # message bus — memory or Redis Streams
+│   │   ├── contract.py      # sensor report validation at the process boundary
 │   │   └── models.py        # wire contract and domain models
 │   ├── sim/
 │   │   ├── network.py       # emulated NAT gateway and hosts
@@ -188,6 +190,9 @@ Netra/
 │   ├── dashboard/server.py  # FastAPI + WebSocket dashboard
 │   ├── config.py            # environment-driven configuration
 │   └── mesh.py              # wires the agent mesh together
+├── sensors/
+│   ├── go/                  # Go sensor build (stdlib only)
+│   └── rust/                # Rust sensor build (no crates)
 ├── tests/                   # unit, conformance, and end-to-end suites
 ├── requirements.txt         # runtime dependencies
 ├── .env.example             # configuration template
@@ -224,7 +229,7 @@ python -m pytest                    # full suite, end-to-end runs included
 python -m pytest -m "not slow"      # unit suite only
 ```
 
-The suite covers the verdict schema, the identity graph and its unmasking joins, anomaly scoring, tier routing and failure handling, containment and rollback, the sensor wire contract, and an end-to-end run that asserts attribution, containment, the latency budget, and the absence of false-positive kills. The sensor conformance cases run against the Python reference build and skip any build that is not present — point `NETRA_SENSOR_GO` or `NETRA_SENSOR_RUST` at a binary to hold it to the same contract.
+The suite covers the verdict schema, the sensor ingest contract, the identity graph and its unmasking joins, anomaly scoring, tier routing and failure handling, containment and rollback, the sensor wire contract, and an end-to-end run that asserts attribution, containment, the latency budget, and the absence of false-positive kills. The sensor conformance cases run against the Python reference build and skip any build that is not present — point `NETRA_SENSOR_GO` or `NETRA_SENSOR_RUST` at a binary to hold it to the same contract.
 
 ### Attack Scripts
 
@@ -276,7 +281,9 @@ Live modes exist and are opt-in. `NETRA_CAPTURE_MODE=live` sniffs a real interfa
 
 Working prototype. The full pipeline — sensing, attribution, scoring, tiered triage, containment, and dashboard — runs end to end against the synthetic environment, and all six attack scripts meet their expected-detection assertions with no false-positive kills. Measured first-packet-to-severed latency in the offline configuration sits in the single-digit to low tens of milliseconds, well inside the one-second budget.
 
-Remaining work is tracked in `progress.md`: Go and Rust sensor builds reaching conformance parity, pcap replay, and the SNMP quarantine stretch goal.
+The Go and Rust sensor builds are written against the same contract but have not been compiled or run — neither toolchain was available on the machine they were written on. Their conformance cases skip until a build or a toolchain is present, so treat them as unverified until `python -m pytest tests/test_sensor_conformance.py` reports them passing rather than skipped.
+
+Remaining work is tracked in `progress.md`: compiling and field-testing the native sensors, pcap replay, and the SNMP quarantine stretch goal.
 
 ---
 
@@ -291,6 +298,12 @@ Remaining work is tracked in `progress.md`: Go and Rust sensor builds reaching c
 - Added the live attribution dashboard (FastAPI + WebSocket) with analyst approve/dismiss
 - Added the `main.py` CLI: `demo`, `serve`, `baseline`, `attacks`, `doctor`
 - Environment-driven configuration with offline-capable defaults
+
+### v0.3.0 — 2026-08-23
+- Added the Go and Rust endpoint sensor builds on the shared wire contract — dependency-free, with Linux, Windows, and macOS/BSD collection paths
+- Added `POST /api/sensor/report`: out-of-process sensors report over HTTP and are validated against the contract before anything downstream keys an identity on them (`netra/core/contract.py`)
+- Conformance suite now locates a native build, or compiles one when the toolchain is present, and runs `go vet` / `cargo test` alongside it
+- Suite grew to 151 tests
 
 ### v0.2.1 — 2026-08-23
 - Added the test suite: schema, identity graph, anomaly scoring, tier routing and failure handling, containment and rollback, sensor conformance, and end-to-end pipeline runs

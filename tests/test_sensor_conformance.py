@@ -5,9 +5,10 @@ Rust builds are held to the same assertions the moment they exist. Divergence
 between builds is a bug, never a variant.
 
 A non-Python build conforms by emitting one report as JSON on stdout when run
-with ``--once``. Point `NETRA_SENSOR_<IMPL>` at the binary (or drop it at
-``sensors/<impl>/netra-sensor``) and its reports are validated here too;
-without it, that build is skipped rather than silently assumed correct.
+with ``--once``. The suite finds one of these, in order: `NETRA_SENSOR_<IMPL>`
+pointing at a binary, a prebuilt binary under ``sensors/<impl>/``, or a
+toolchain it can build the source with. With none of the three, that build is
+skipped rather than silently assumed correct.
 """
 
 from __future__ import annotations
@@ -113,17 +114,57 @@ def python_report(host_index: int = 0, net: SimNetwork | None = None) -> dict[st
     return report.to_dict()
 
 
-def external_report(impl: str) -> dict[str, Any] | None:
-    """Run a non-Python sensor build if one is present, else return None."""
+_BUILD_CACHE: dict[str, Any] = {}
+
+
+def _prebuilt(impl: str) -> str | None:
     candidates = [
         os.environ.get(f"NETRA_SENSOR_{impl.upper()}"),
         str(ROOT / "sensors" / impl / "netra-sensor"),
         str(ROOT / "sensors" / impl / "netra-sensor.exe"),
+        str(ROOT / "sensors" / impl / "target" / "release" / "netra-sensor"),
+        str(ROOT / "sensors" / impl / "target" / "release" / "netra-sensor.exe"),
     ]
-    binary = next((c for c in candidates if c and (shutil.which(c) or Path(c).exists())), None)
+    return next((c for c in candidates if c and (shutil.which(c) or Path(c).exists())), None)
+
+
+def _build(impl: str) -> str | None:
+    """Compile the sensor if its toolchain is here. Returns the binary path."""
+    if impl == "go":
+        if not shutil.which("go"):
+            return None
+        out = ROOT / "sensors" / "go" / ("netra-sensor.exe" if os.name == "nt" else "netra-sensor")
+        proc = subprocess.run(["go", "build", "-o", str(out), "."],
+                              cwd=str(ROOT / "sensors" / "go"),
+                              capture_output=True, text=True, timeout=300)
+        assert proc.returncode == 0, f"go build failed:\n{proc.stderr}"
+        return str(out)
+
+    if impl == "rust":
+        if not shutil.which("cargo"):
+            return None
+        manifest = ROOT / "sensors" / "rust" / "Cargo.toml"
+        proc = subprocess.run(["cargo", "build", "--release", "--manifest-path", str(manifest)],
+                              capture_output=True, text=True, timeout=900)
+        assert proc.returncode == 0, f"cargo build failed:\n{proc.stderr}"
+        return _prebuilt("rust")
+
+    return None
+
+
+def sensor_binary(impl: str) -> str | None:
+    """Locate or build the sensor for `impl`; None when neither is possible."""
+    if impl not in _BUILD_CACHE:
+        _BUILD_CACHE[impl] = _prebuilt(impl) or _build(impl)
+    return _BUILD_CACHE[impl]
+
+
+def external_report(impl: str) -> dict[str, Any] | None:
+    """Run a non-Python sensor build if one is available, else return None."""
+    binary = sensor_binary(impl)
     if binary is None:
         return None
-    proc = subprocess.run([binary, "--once"], capture_output=True, text=True, timeout=30)
+    proc = subprocess.run([binary, "--once"], capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, f"{impl} sensor exited {proc.returncode}: {proc.stderr[:400]}"
     return json.loads(proc.stdout)
 
@@ -138,7 +179,7 @@ def test_python_reference_build_conforms():
 def test_other_builds_conform_when_present(impl):
     report = external_report(impl)
     if report is None:
-        pytest.skip(f"{impl} sensor build not present -- set NETRA_SENSOR_{impl.upper()}")
+        pytest.skip(f"no {impl} binary and no toolchain to build one")
     assert_conforms(report)
     assert report["implementation"] == impl
 
@@ -148,7 +189,7 @@ def test_builds_agree_field_for_field_when_present():
     others = {impl: external_report(impl) for impl in IMPLEMENTATIONS if impl != "python"}
     present = {impl: r for impl, r in others.items() if r is not None}
     if not present:
-        pytest.skip("no non-Python sensor build present")
+        pytest.skip("no non-Python sensor build available")
     for impl, report in present.items():
         assert set(report) == set(reference), f"{impl} build field set diverges from the reference"
 
@@ -239,3 +280,30 @@ def test_the_validator_actually_rejects_broken_payloads():
     assert violations({**report, "implementation": "cobol"})
     assert violations({k: v for k, v in report.items() if k != "bindings"})
     assert violations({**report, "bindings": [{"pid": 1}]})
+
+
+# ------------------------------------------------- native builds' own suites
+
+def test_go_sources_vet_clean():
+    if not shutil.which("go"):
+        pytest.skip("go toolchain not installed")
+    proc = subprocess.run(["go", "vet", "./..."], cwd=str(ROOT / "sensors" / "go"),
+                          capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, f"go vet:\n{proc.stderr}"
+
+
+def test_rust_unit_tests_pass():
+    if not shutil.which("cargo"):
+        pytest.skip("rust toolchain not installed")
+    manifest = ROOT / "sensors" / "rust" / "Cargo.toml"
+    proc = subprocess.run(["cargo", "test", "--manifest-path", str(manifest)],
+                          capture_output=True, text=True, timeout=900)
+    assert proc.returncode == 0, f"cargo test:\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
+
+
+def test_the_contract_constant_matches_across_builds():
+    """One contract version, three builds. Drift here is the bug W1 warns about."""
+    go_source = (ROOT / "sensors" / "go" / "report.go").read_text(encoding="utf-8")
+    rust_source = (ROOT / "sensors" / "rust" / "src" / "report.rs").read_text(encoding="utf-8")
+    assert f'ContractVersion = "{WIRE_CONTRACT_VERSION}"' in go_source
+    assert f'CONTRACT_VERSION: &str = "{WIRE_CONTRACT_VERSION}"' in rust_source

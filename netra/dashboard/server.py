@@ -13,10 +13,11 @@ import logging
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from ..core.bus import Topics
+from ..core.contract import ContractError, parse_report
 from ..mesh import Mesh
 from ..sim import attacks as attack_lib
 
@@ -95,6 +96,30 @@ def build_app(mesh: Mesh) -> FastAPI:
         except KeyError as exc:
             return JSONResponse({"error": str(exc)}, status_code=404)
         return JSONResponse(result)
+
+    @app.post("/api/sensor/report")
+    async def sensor_report(request: Request) -> JSONResponse:
+        """Ingest for out-of-process sensor builds (Go, Rust).
+
+        The in-process Python sensors publish straight onto the bus. A native
+        build has to cross a socket to get here, so its payload is validated
+        against the wire contract before anything downstream keys an identity
+        on it -- a stale build is rejected loudly rather than silently
+        producing half-attributed flows.
+        """
+        try:
+            payload = await request.json()
+        except Exception:
+            return JSONResponse({"error": "body is not valid JSON"}, status_code=400)
+
+        try:
+            report = parse_report(payload)
+        except ContractError as exc:
+            log.warning("rejected sensor report: %s", exc)
+            return JSONResponse({"error": str(exc)}, status_code=422)
+
+        await mesh.bus.publish(Topics.ENDPOINT_REPORT, report)
+        return JSONResponse({"accepted": True, "mac": report["mac"]})
 
     @app.post("/api/incidents/{incident_id}/approve")
     async def approve(incident_id: str) -> JSONResponse:
