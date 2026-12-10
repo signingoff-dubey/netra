@@ -1,5 +1,7 @@
 # NETRA
 
+[![tests](https://github.com/signingoff-dubey/netra/actions/workflows/tests.yml/badge.svg)](https://github.com/signingoff-dubey/netra/actions/workflows/tests.yml)
+
 > **Network Entity Tracing & Response Agent-mesh** — multi-agent insider threat detection, attribution, and response.
 
 ## Latest Release: v0.3.0 — working prototype
